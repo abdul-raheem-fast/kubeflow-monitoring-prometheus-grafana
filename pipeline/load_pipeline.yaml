@@ -1,0 +1,129 @@
+# PIPELINE DEFINITION
+# Name: load-and-fail
+# Inputs:
+#    burn_seconds: int [Default: 120.0]
+#    should_fail: bool [Default: False]
+components:
+  comp-burn-cpu:
+    executorLabel: exec-burn-cpu
+    inputDefinitions:
+      parameters:
+        seconds:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-maybe-fail:
+    executorLabel: exec-maybe-fail
+    inputDefinitions:
+      parameters:
+        should_fail:
+          parameterType: BOOLEAN
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-burn-cpu:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - burn_cpu
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef burn_cpu(seconds: int) -> str:\n    import time\n    end = time.time()\
+          \ + seconds\n    n = 0\n    while time.time() < end:\n        n += sum(i\
+          \ * i for i in range(10000))\n    return f\"done after {seconds}s\"\n\n"
+        image: python:3.11-slim
+    exec-maybe-fail:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - maybe_fail
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef maybe_fail(should_fail: bool) -> str:\n    if should_fail:\n\
+          \        raise RuntimeError(\"Intentional failure for the monitoring lab\"\
+          )\n    return \"ok\"\n\n"
+        image: python:3.11-slim
+pipelineInfo:
+  name: load-and-fail
+root:
+  dag:
+    tasks:
+      burn-cpu:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-burn-cpu
+        inputs:
+          parameters:
+            seconds:
+              componentInputParameter: burn_seconds
+        taskInfo:
+          name: burn-cpu
+      maybe-fail:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-maybe-fail
+        dependentTasks:
+        - burn-cpu
+        inputs:
+          parameters:
+            should_fail:
+              componentInputParameter: should_fail
+        taskInfo:
+          name: maybe-fail
+  inputDefinitions:
+    parameters:
+      burn_seconds:
+        defaultValue: 120.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      should_fail:
+        defaultValue: false
+        isOptional: true
+        parameterType: BOOLEAN
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3

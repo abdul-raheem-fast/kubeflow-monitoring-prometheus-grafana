@@ -1,0 +1,10 @@
+vendor/
+logs/
+.venv/
+__pycache__/
+*.pyc
+*.tar.gz
+generate_report.py
+MLOps_Task5_Report.pdf
+evidence/
+scripts/
